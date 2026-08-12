@@ -11,6 +11,8 @@ on:
 
 jobs:
   deploy:
+    # skip on forks: requires upstream repository secrets (npm / Cloudflare)
+    if: github.repository == 'web-fragments/web-fragments'
     name: Deploy to Cloudflare Workers
     runs-on: ubuntu-latest
     defaults:
