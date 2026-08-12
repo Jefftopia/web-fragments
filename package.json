@@ -1,0 +1,32 @@
+{
+	"name": "web-fragments",
+	"version": "0.8.2-isolation.1",
+	"description": "Prebuilt fork of web-fragments with the WebIDL-classified document facade and strict host isolation mode (branches document-proxy-facade and host-page-isolation)",
+	"type": "module",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Jefftopia/web-fragments.git"
+	},
+	"exports": {
+		".": {
+			"import": "./dist/elements.js",
+			"types": "./dist/elements/index.d.ts"
+		},
+		"./gateway": {
+			"import": "./dist/gateway.js",
+			"types": "./dist/gateway/index.d.ts"
+		},
+		"./gateway/node": {
+			"import": "./dist/gateway/node.js",
+			"types": "./dist/gateway/middleware/node.d.ts"
+		}
+	},
+	"files": [
+		"dist"
+	],
+	"dependencies": {
+		"htmlrewriter": "npm:wf-htmlrewriter@0.0.13"
+	},
+	"author": "Igor Minar<i@igor.dev>",
+	"license": "MIT"
+}
