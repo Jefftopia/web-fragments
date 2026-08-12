@@ -1,4 +1,4 @@
-import { getWebMiddleware } from "./web.js";
+import { g as getWebMiddleware, p as parseFragmentNamespacePathname } from "../web-UtM46gnD.js";
 import stream from "node:stream";
 function webToNodeMiddleware(webMiddleware) {
   return async function nodeMiddleware(nodeRequest, nodeResponse, nodeNext) {
@@ -152,7 +152,9 @@ const isHttps = (req) => {
 function getNodeMiddleware(gateway, options = {}) {
   const webMiddleware = getWebMiddleware(gateway, options);
   return async (nodeRequest, nodeResponse, nodeNext) => {
-    if (!(nodeRequest.url && gateway.matchRequestToFragment(nodeRequestToUrl(nodeRequest).pathname))) {
+    const pathname = nodeRequest.url ? nodeRequestToUrl(nodeRequest).pathname : null;
+    const isFragmentRequest = pathname !== null && (parseFragmentNamespacePathname(pathname) || gateway.matchRequestToFragment(pathname));
+    if (!isFragmentRequest) {
       nodeResponse.setHeader("x-web-fragment-id", "<app-shell>");
       return nodeNext();
     }

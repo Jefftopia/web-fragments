@@ -1569,9 +1569,11 @@ function reframed(reframedSrc, options) {
     initializeMainContext(options.bound);
   }
   const wfDocumentElement = options.wfDocumentElement;
+  const fragmentSrcUrl = new URL(reframedSrc, document.baseURI);
+  const sameOriginFragment = fragmentSrcUrl.origin === location.origin;
   const iframe = document.createElement("iframe");
   iframe.hidden = true;
-  iframe.src = reframedSrc;
+  iframe.src = sameOriginFragment ? `/__wf/frag/${encodeURIComponent(options.name)}${fragmentSrcUrl.pathname}${fragmentSrcUrl.search}` : reframedSrc;
   iframe.name = `wf:${options.name}`;
   document.body.appendChild(iframe);
   const reframeMetadata = {
@@ -1607,8 +1609,11 @@ function reframed(reframedSrc, options) {
         `Reframed IFrame init error!
 IFrame loaded unexpected content for ${iframe.src}!
 Expected document title to be "Web Fragments: reframed" but was "${(_c = iframe.contentDocument) == null ? void 0 : _c.title}"
-Ensure that the Web Fragment gateway contains a fragment registration with "routePatterns" matching path: ${new URL(iframe.src).pathname}` + (!iframe.contentDocument ? '\nAdditionally, ensure that the iframe response is not delivered with the "X-Frame-Options" response header set to "deny".' : "")
+Ensure that the Web Fragment gateway contains a fragment registration with fragmentId "${options.name}", and that the gateway and web-fragments client come from the same package version.` + (!iframe.contentDocument ? '\nAdditionally, ensure that the iframe response is not delivered with the "X-Frame-Options" response header set to "deny".' : "")
       );
+    }
+    if (sameOriginFragment) {
+      iframe.contentWindow.history.replaceState(null, "", fragmentSrcUrl.pathname + fragmentSrcUrl.search);
     }
     initializeIFrameContext(iframe, reframedShadowRoot, wfDocumentElement, options.bound);
     resolveIframeReady(iframe);

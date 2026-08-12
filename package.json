@@ -1,7 +1,7 @@
 {
 	"name": "web-fragments",
-	"version": "0.8.2-isolation.1",
-	"description": "Prebuilt fork of web-fragments with the WebIDL-classified document facade and strict host isolation mode (branches document-proxy-facade and host-page-isolation)",
+	"version": "0.8.2-isolation.2",
+	"description": "Prebuilt fork of web-fragments with the WebIDL-classified document facade, strict host isolation mode, and exact namespace-based gateway routing (see Jefftopia/web-fragments main)",
 	"type": "module",
 	"repository": {
 		"type": "git",
