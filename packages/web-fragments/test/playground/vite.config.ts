@@ -125,8 +125,40 @@ async function getFragmentGatewayMiddleware(getServerUrl: () => string) {
 			},
 		};
 
+		// Additional fragment ids used by the test apps beyond their directory-named fragment.
+		// Every fragment id must be registered with the gateway so its requests can be addressed by id.
+		const additionalAppFragmentIds: Record<string, string[]> = {
+			'fragment-creation': ['fragment-creation2', 'fragment-creation3', 'fragment-creation4'],
+			'location-and-history': ['unbound'],
+			'script-isolation': ['script-isolation2'],
+			'web-components': ['web-components2'],
+		};
+		for (const additionalFragmentId of additionalAppFragmentIds[fragmentId] ?? []) {
+			fragmentGateway.registerFragment({
+				fragmentId: additionalFragmentId,
+				piercing: false,
+				routePatterns: [`/${fragmentId}/:_*`],
+				get endpoint() {
+					return getServerUrl();
+				},
+			});
+		}
+
 		// fragment specific config
 		switch (fragmentId) {
+			case 'namespace-routing':
+				// register a second fragment with deliberately identical route patterns to prove that
+				// namespace-addressed subresource requests can never be misrouted even when the route
+				// patterns of multiple fragments fully overlap
+				fragmentGateway.registerFragment({
+					fragmentId: 'namespace-routing-alt',
+					piercing: false,
+					routePatterns: [`/namespace-routing/:_*`],
+					get endpoint() {
+						return getServerUrl();
+					},
+				});
+				break;
 			case 'fragment-x-frame-options-deny':
 				fragmentConfig.iframeHeaders = { 'X-Frame-Options': 'deny' };
 				break;

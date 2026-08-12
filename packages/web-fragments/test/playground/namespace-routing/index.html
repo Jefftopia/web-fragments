@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>WF Playground: namespace-routing</title>
+	</head>
+	<body>
+		<h1>WF Playground: namespace-routing</h1>
+		<p>
+			Two fragments registered with deliberately identical route patterns. Their relative subresource requests must be
+			routed to their own fragment via the reserved fragment namespace, and their location must show the route url, not
+			the namespace url.
+		</p>
+
+		<h2>fragment: namespace-routing</h2>
+		<web-fragment fragment-id="namespace-routing" src="/namespace-routing/a/fragment.html"></web-fragment>
+
+		<h2>fragment: namespace-routing-alt</h2>
+		<web-fragment fragment-id="namespace-routing-alt" src="/namespace-routing/b/fragment.html"></web-fragment>
+
+		<script type="module">
+			import { initializeWebFragments } from 'web-fragments';
+			initializeWebFragments({ hostIsolation: import.meta.env.VITE_WF_HOST_ISOLATION || undefined });
+		</script>
+	</body>
+</html>

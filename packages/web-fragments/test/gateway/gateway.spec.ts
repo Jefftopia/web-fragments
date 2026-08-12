@@ -572,6 +572,106 @@ for (const environment of environments) {
 			});
 		});
 
+		describe(`fragment namespace requests`, () => {
+			it(`should serve the reframed iframe stub with a namespace <base> when addressed by fragment id`, async () => {
+				const response = await testRequest(
+					new Request('http://localhost/__wf/frag/fragmentFoo/foo/some/path', {
+						headers: { 'sec-fetch-dest': 'iframe' },
+					}),
+				);
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe(
+					`<!doctype html><title>Web Fragments: reframed</title><base href="/__wf/frag/fragmentFoo/foo/some/path">`,
+				);
+				expect(Object.fromEntries(response.headers.entries())).toMatchObject({
+					'content-type': 'text/html;charset=UTF-8',
+					vary: 'sec-fetch-dest',
+					'x-web-fragment-id': 'fragmentFoo',
+					'cache-control': 'max-age=3600, public, stale-while-revalidate=31536000',
+				});
+			});
+
+			it(`should apply iframeHeaders to the namespaced iframe stub`, async () => {
+				const response = await testRequest(
+					new Request('http://localhost/__wf/frag/fragmentBazFetcher/baz', {
+						headers: { 'sec-fetch-dest': 'iframe' },
+					}),
+				);
+
+				expect(response.status).toBe(200);
+				expect(Object.fromEntries(response.headers.entries())).toMatchObject({
+					// over-written by the fragment config
+					'content-type': 'application/xhtml+xml',
+					'x-web-fragment-id': 'fragmentBazFetcher',
+					// added by the fragment config
+					'custom-header-1': 'value-1',
+					'custom-header-2': 'value-2',
+				});
+			});
+
+			it(`should forward namespaced requests to the fragment endpoint with the prefix stripped and search preserved`, async () => {
+				let forwardedRequest: Request | undefined;
+				fetchMock.doMockIf(
+					(request) => {
+						if (!request.url.toString().startsWith('http://foo.test:1234/')) return false;
+						forwardedRequest = request;
+						return true;
+					},
+					new Response('js content', { headers: { 'content-type': 'text/javascript' } }),
+				);
+
+				const response = await testRequest(
+					new Request('http://localhost/__wf/frag/fragmentFoo/assets/app.js?v=1', {
+						headers: { 'sec-fetch-dest': 'script' },
+					}),
+				);
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe('js content');
+				expect(response.headers.get('content-type')).toBe('text/javascript');
+				expect(response.headers.get('x-web-fragment-id')).toBe('fragmentFoo');
+
+				expect(forwardedRequest).toBeDefined();
+				expect(forwardedRequest!.url.toString()).toBe('http://foo.test:1234/assets/app.js?v=1');
+				expect(forwardedRequest!.headers.get('sec-fetch-dest')).toBe('empty');
+				expect(forwardedRequest!.headers.get('x-fragment-mode')).toBe('embedded');
+				expect(forwardedRequest!.headers.get('x-forwarded-host')).toBeTruthy();
+			});
+
+			it(`should route namespaced requests by id even when route patterns fully overlap`, async () => {
+				// dupeFragmentA and dupeFragmentB are registered with identical route patterns
+				fetchMock.doMockIf(
+					(request) => request.url.toString().startsWith('http://dupe-b.test:1234/'),
+					new Response('from dupe B'),
+				);
+
+				const response = await testRequest(new Request('http://localhost/__wf/frag/dupeFragmentB/dupe/data.json'));
+
+				expect(response.status).toBe(200);
+				expect(await response.text()).toBe('from dupe B');
+				expect(response.headers.get('x-web-fragment-id')).toBe('dupeFragmentB');
+			});
+
+			it(`should serve a 404 rather than the app shell for a namespaced request addressing an unregistered fragment`, async () => {
+				mockShellAppResponse(new Response('<p>app shell</p>'));
+
+				const response = await testRequest(new Request('http://localhost/__wf/frag/unknownFragment/x.js'));
+
+				expect(response.status).toBe(404);
+				expect(await response.text()).toContain('unknownFragment');
+
+				const iframeResponse = await testRequest(
+					new Request('http://localhost/__wf/frag/unknownFragment/route', {
+						headers: { 'sec-fetch-dest': 'iframe' },
+					}),
+				);
+
+				expect(iframeResponse.status).toBe(404);
+				expect(await iframeResponse.text()).not.toContain('app shell');
+			});
+		});
+
 		describe(`fragment soft navigation html requests`, () => {
 			it(`should serve a fragment soft navigation request`, async () => {
 				mockFragmentFooResponse(
@@ -1041,7 +1141,11 @@ for (const environment of environments) {
 					await serverStarted;
 
 					testRequest = async function nodeTestRequest(request: Request): Promise<Response> {
-						const newUrl = new URL(new URL(request.url).pathname, `http://localhost:${server.address()!.port}`);
+						const requestUrl = new URL(request.url);
+						const newUrl = new URL(
+							`${requestUrl.pathname}${requestUrl.search}`,
+							`http://localhost:${server.address()!.port}`,
+						);
 
 						const newRequest = new Request(newUrl, {
 							method: request.method,

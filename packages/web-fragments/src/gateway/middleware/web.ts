@@ -2,7 +2,13 @@
  * The middleware provides support for Web request-response handling using fetch-like behavior, and for Node.js native http request and responses object, including using Connect framework, via the imported adaptor.
  */
 
-import { FragmentGateway, FragmentMiddlewareOptions, FragmentConfig, FragmentGatewayConfig } from '../fragment-gateway';
+import {
+	FragmentGateway,
+	FragmentMiddlewareOptions,
+	FragmentConfig,
+	FragmentGatewayConfig,
+	parseFragmentNamespacePathname,
+} from '../fragment-gateway';
 import { HTMLRewriter } from 'htmlrewriter';
 
 const isNativeHtmlRewriter = HTMLRewriter.toString().endsWith('{ [native code] }');
@@ -21,6 +27,22 @@ export function getWebMiddleware(
 
 	return async (request: Request, next: () => Promise<Response>): Promise<Response> => {
 		const { pathname, search = '' } = new URL(request.url);
+
+		/**
+		 * Handle fragment namespace requests
+		 * ----------------------------------
+		 *
+		 * Requests under the reserved `/__wf/frag/:fragmentId/*` namespace address a fragment by id,
+		 * exactly — no route pattern matching or request sniffing involved. The reframed iframe is
+		 * loaded from this namespace, and its `<base href>` makes all relative subresource and fetch
+		 * requests from the fragment's JS context resolve back into the namespace, so overlapping
+		 * route patterns can never misroute them.
+		 */
+		const namespaceTarget = parseFragmentNamespacePathname(pathname);
+		if (namespaceTarget) {
+			return handleFragmentNamespaceRequest(request, namespaceTarget);
+		}
+
 		const requestFragmentId = request.headers.get('x-web-fragment-id') ?? undefined;
 		const matchedFragment = gateway.matchRequestToFragment(`${pathname}${search}`, requestFragmentId);
 
@@ -202,6 +224,90 @@ export function getWebMiddleware(
 			};
 		}
 	};
+
+	/**
+	 * Handles a request within the reserved fragment namespace (`/__wf/frag/:fragmentId/*`).
+	 *
+	 * Namespace requests are routed to the addressed fragment exactly: an unknown fragment id is a
+	 * 404 (never the app shell), the reframed iframe stub is served with a `<base href>` pointing
+	 * into the namespace, and any other request is forwarded to the fragment endpoint with the
+	 * namespace prefix stripped — so the endpoint sees the same paths it would serve standalone.
+	 */
+	async function handleFragmentNamespaceRequest(
+		request: Request,
+		namespaceTarget: { fragmentId: string; pathname: string },
+	): Promise<Response> {
+		const requestUrl = new URL(request.url);
+
+		// exact id-addressed lookup; unregistered ids (e.g. fragments instantiated with dynamically
+		// generated ids) fall back to route pattern matching over the namespace-stripped path, with
+		// a one-time warning issued by matchRequestToFragment
+		const fragment =
+			gateway.getFragment(namespaceTarget.fragmentId) ??
+			gateway.matchRequestToFragment(`${namespaceTarget.pathname}${requestUrl.search}`, namespaceTarget.fragmentId);
+
+		if (!fragment) {
+			// the explicit title guarantees the client's stub title check fails loudly rather than
+			// silently reframing this error document
+			return new Response(
+				`<!doctype html><title>Web Fragments: unknown fragment</title>` +
+					(mode === 'development'
+						? `<p>Web Fragments gateway: no fragment with id "${escapeHtml(namespaceTarget.fragmentId)}" is registered,` +
+							` and no registered fragment has route patterns matching "${escapeHtml(namespaceTarget.pathname)}"!<br>` +
+							`Register the fragment in the gateway, and ensure the gateway and web-fragments client versions match.</p>`
+						: '<p>Unknown fragment</p>'),
+				{ status: 404, headers: { 'Content-Type': 'text/html;charset=UTF-8', Vary: 'sec-fetch-dest' } },
+			);
+		}
+
+		/**
+		 * Handle IFrame request from reframed, addressed by fragment id
+		 * --------------------------------------------------------------
+		 *
+		 * Same stub document as the pattern-routed iframe branch below, plus a <base> element:
+		 * the iframe url carries the namespace prefix, so the base (resolved against the stub
+		 * document's own url) keeps all relative subresource requests made from the fragment's JS
+		 * context inside the namespace. The client restores the fragment's route url illusion via
+		 * history.replaceState after the iframe loads (see reframed.ts).
+		 */
+		if (request.headers.get('sec-fetch-dest') === 'iframe') {
+			return new Response(
+				`<!doctype html><title>Web Fragments: reframed</title><base href="${new URL(request.url).pathname}">`,
+				{
+					// !!! Important: the header name must be Camel-Cased for overriding via the iframesHeaders to work !!!
+					headers: {
+						'Content-Type': 'text/html;charset=UTF-8',
+						Vary: 'sec-fetch-dest',
+						'X-Web-Fragment-Id': fragment.fragmentId,
+						// the response is fragment-id-addressed and identical for a given url, so it's safe to cache
+						'Cache-Control': 'max-age=3600, public, stale-while-revalidate=31536000',
+						...fragment.iframeHeaders,
+					},
+				},
+			);
+		}
+
+		/**
+		 * Handle namespaced asset or data request
+		 * ----------------------------------------
+		 *
+		 * Strip the namespace prefix and forward to the fragment endpoint, preserving search params.
+		 */
+		const strippedUrl = new URL(request.url);
+		strippedUrl.pathname = namespaceTarget.pathname;
+
+		const fragmentResponse = await fetchFragment(new Request(strippedUrl, request), fragment, additionalHeaders, mode);
+
+		const namespacedAssetResponse = new Response(fragmentResponse.body, fragmentResponse);
+		namespacedAssetResponse.headers.append('x-web-fragment-id', fragment.fragmentId);
+
+		if (mode === 'development' && ['gzip', 'br'].includes(namespacedAssetResponse.headers.get('content-encoding')!)) {
+			// see the comment on the identical workaround in the pattern-routed asset branch
+			namespacedAssetResponse.headers.set('Content-Encoding', 'identity');
+		}
+
+		return namespacedAssetResponse;
+	}
 
 	/**
 	 * Fetches a fragment from a specified endpoint.
@@ -501,6 +607,18 @@ function attachForwardedHeaders(fragmentResponse: Promise<Response>, fragmentCon
 
 		return response;
 	};
+}
+
+/**
+ * Escapes a string for safe interpolation into html text and attribute values.
+ */
+function escapeHtml(value: string): string {
+	return value
+		.replaceAll('&', '&amp;')
+		.replaceAll('<', '&lt;')
+		.replaceAll('>', '&gt;')
+		.replaceAll('"', '&quot;')
+		.replaceAll("'", '&#39;');
 }
 
 /**

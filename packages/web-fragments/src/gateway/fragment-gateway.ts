@@ -1,8 +1,97 @@
-import { MatchFunction, match } from 'path-to-regexp';
+import { match } from 'path-to-regexp';
+import { URLPattern as URLPatternPolyfill } from 'urlpattern-polyfill';
+
+// Use the platform's URLPattern where available (Node 23.8+, Cloudflare Workers, Deno),
+// fall back to the spec-compliant polyfill elsewhere (Node 20/22).
+const URLPatternImpl: typeof URLPatternPolyfill =
+	(globalThis as { URLPattern?: typeof URLPatternPolyfill }).URLPattern ?? URLPatternPolyfill;
+
+/**
+ * The reserved URL namespace under which all fragment-addressed requests are routed.
+ *
+ * Requests of the form `/__wf/frag/:fragmentId/*` are routed to the fragment with the given id
+ * exactly — no route pattern matching, no request sniffing — which makes fragment subresource
+ * routing unambiguous even when route patterns of multiple fragments overlap.
+ *
+ * Note: the client (reframed) constructs these urls; the prefix is duplicated there since the
+ * elements and gateway bundles don't share modules. Both sides ship in the same package version.
+ */
+export const FRAGMENT_NAMESPACE_PREFIX = '/__wf/frag/';
+
+/**
+ * Parses a pathname of the form `/__wf/frag/:fragmentId/rest/of/path`.
+ *
+ * @returns the decoded fragment id and the remaining pathname (always starting with `/`),
+ *          or null if the pathname is not within the fragment namespace.
+ */
+export function parseFragmentNamespacePathname(pathname: string): { fragmentId: string; pathname: string } | null {
+	if (!pathname.startsWith(FRAGMENT_NAMESPACE_PREFIX)) return null;
+
+	const rest = pathname.slice(FRAGMENT_NAMESPACE_PREFIX.length);
+	const slashIndex = rest.indexOf('/');
+	const encodedFragmentId = slashIndex === -1 ? rest : rest.slice(0, slashIndex);
+
+	if (!encodedFragmentId) return null;
+
+	return {
+		fragmentId: decodeURIComponent(encodedFragmentId),
+		pathname: slashIndex === -1 ? '/' : rest.slice(slashIndex),
+	};
+}
+
+/**
+ * A registered route pattern compiled for matching, carrying the information needed to order
+ * candidate matches deterministically.
+ */
+interface CompiledRoute {
+	fragmentConfig: FragmentConfig;
+	matchesPathname: (pathname: string) => boolean;
+	matchesSearch: (search: string) => boolean;
+	/** Per-segment specificity scores of the pathname pattern, see {@link computePathnameSpecificity}. */
+	specificity: number[];
+	/** Routes with search param constraints rank above otherwise-equal routes without them. */
+	hasSearchConstraint: boolean;
+	/** Final tiebreaker: earlier registrations win. */
+	registrationIndex: number;
+}
+
+/**
+ * Computes a specificity score per pathname pattern segment: literal segments (3) rank above
+ * named parameters (2), which rank above wildcard/rest segments (1).
+ */
+function computePathnameSpecificity(pathnamePattern: string): number[] {
+	return pathnamePattern
+		.replace(/^\//, '')
+		.split('/')
+		.map((segment) => {
+			if (segment === '*' || /:[^/]+[*+]$/.test(segment)) return 1;
+			if (segment.includes(':') || segment.includes('*')) return 2;
+			return 3;
+		});
+}
+
+/**
+ * Orders candidate routes from most to least specific:
+ *
+ * 1. segment-by-segment specificity (literal > parameter > wildcard), compared left to right,
+ * 2. a pattern that is a strict extension of another ranks above it (`/a/b` above `/a`),
+ * 3. routes with search param constraints rank above routes without,
+ * 4. registration order.
+ */
+function compareRouteSpecificity(a: CompiledRoute, b: CompiledRoute): number {
+	const length = Math.max(a.specificity.length, b.specificity.length);
+	for (let i = 0; i < length; i++) {
+		const scoreA = a.specificity[i] ?? 0;
+		const scoreB = b.specificity[i] ?? 0;
+		if (scoreA !== scoreB) return scoreB - scoreA;
+	}
+	if (a.hasSearchConstraint !== b.hasSearchConstraint) return a.hasSearchConstraint ? -1 : 1;
+	return a.registrationIndex - b.registrationIndex;
+}
 
 export class FragmentGateway {
 	private fragmentConfigs: Map<string, FragmentConfig> = new Map();
-	private routeMap: Map<(url: string) => boolean, FragmentConfig> = new Map();
+	private compiledRoutes: CompiledRoute[] = [];
 	#piercingStyles?: string;
 
 	constructor(config?: FragmentGatewayConfig) {
@@ -70,75 +159,133 @@ export class FragmentGateway {
 
 		this.fragmentConfigs.set(fragmentConfig.fragmentId, fragmentConfig);
 
-		// create a reverse mapping of route patterns to fragment configs
-		// used for lookup when finding a route match.
+		// compile each route pattern for matching, recording its specificity for deterministic ordering
 		fragmentConfig.routePatterns.forEach((routePattern) => {
 			const [pathnamePattern, searchPattern] = routePattern.split('?');
 
-			const pathMatcher = match(pathnamePattern, {
-				decode: globalThis.decodeURIComponent,
+			this.compiledRoutes.push({
+				fragmentConfig,
+				matchesPathname: compilePathnameMatcher(pathnamePattern),
+				matchesSearch: compileSearchMatcher(searchPattern),
+				specificity: computePathnameSpecificity(pathnamePattern),
+				hasSearchConstraint: !!searchPattern,
+				registrationIndex: this.compiledRoutes.length,
 			});
-
-			const searchMatcher = (search: string) => {
-				// If there is no search param pattern rule in the route pattern, match the request
-				if (!searchPattern) return true;
-
-				// Compare the request search params with the search params in th route pattern
-				const searchParamsPattern = new URLSearchParams(searchPattern);
-				const searchParams = new URLSearchParams(search);
-
-				// For every search params pattern specified in the route config,
-				// Check against the decoded search param from the request.
-				// Only match the request if all search params match the pattern.
-				for (const [searchKey, searchValue] of searchParamsPattern) {
-					const matcher = match(searchValue, {
-						decode: globalThis.decodeURIComponent,
-					});
-
-					if (!matcher(searchParams.get(searchKey) || '')) return false;
-				}
-
-				return true;
-			};
-
-			// The url parameter is only the pathname and search param (i.e /foo?search=value)
-			const matcher = (url: string) => {
-				const [pathname, search = ''] = url.split('?');
-				return pathMatcher(pathname) && searchMatcher(search);
-			};
-
-			this.routeMap.set(matcher, fragmentConfig);
 		});
+
+		this.compiledRoutes.sort(compareRouteSpecificity);
 	}
 
+	/**
+	 * Looks up a fragment by its id — the exact-match complement to route pattern matching, used
+	 * for requests within the fragment namespace (see {@link FRAGMENT_NAMESPACE_PREFIX}).
+	 */
+	getFragment(fragmentId: string): FragmentConfig | undefined {
+		return this.fragmentConfigs.get(fragmentId);
+	}
+
+	/**
+	 * Matches a request path against the registered route patterns.
+	 *
+	 * Candidate routes are considered from most to least specific (see {@link compareRouteSpecificity}).
+	 *
+	 * When `requestFragmentId` refers to a registered fragment, only routes belonging to that
+	 * fragment can match — a request self-identified as belonging to one registered fragment is
+	 * never served by another fragment whose route patterns happen to overlap.
+	 *
+	 * When `requestFragmentId` is not registered (e.g. fragments instantiated with dynamically
+	 * generated ids), matching falls back to route patterns alone, with a one-time warning —
+	 * register such fragment ids to get exact routing.
+	 *
+	 * @param urlPath the request pathname and search params (e.g. `/foo?search=value`)
+	 * @param requestFragmentId the fragment id the request claims to belong to, if any
+	 */
 	matchRequestToFragment(urlPath: string, requestFragmentId?: string) {
-		// TODO: path matching needs to take pattern specificity into account
-		// such that more specific patterns are matched before less specific ones
-		//   e.g. given route patterns `['/:accountId', '/:accountId/workers']` and a request path of `/abc123/workers/foo`,
-		//   the matched pattern should be `/:accountId/workers` since it is the more specific pattern.
-		const matches = [...this.routeMap.keys()].filter((matcher) => matcher(urlPath));
+		const [pathname, search = ''] = urlPath.split('?');
 
-		for (const match of matches) {
-			const fragmentConfig = this.routeMap.get(match) ?? null;
+		const strictFragmentId = requestFragmentId && this.fragmentConfigs.has(requestFragmentId);
 
-			if (!requestFragmentId) {
-				// if no fragmentId was not specified in the request, return the first matching fragment config
-				return fragmentConfig;
-			}
-
-			if (requestFragmentId === fragmentConfig?.fragmentId) {
-				return fragmentConfig;
-			}
+		if (requestFragmentId && !strictFragmentId) {
+			this.#warnUnregisteredFragmentIdOnce(requestFragmentId);
 		}
 
-		// for backwards compatibility if we have a path match, but fragment id doesn't match any of the routes, return the first match
-		// TODO: remove this to increase security and resiliency once we have better request type identification
-		if (matches.length) {
-			return this.routeMap.get(matches[0]);
+		for (const route of this.compiledRoutes) {
+			if (strictFragmentId && route.fragmentConfig.fragmentId !== requestFragmentId) continue;
+			if (route.matchesPathname(pathname) && route.matchesSearch(search)) {
+				return route.fragmentConfig;
+			}
 		}
 
 		return null;
 	}
+
+	#warnedUnregisteredFragmentIds = new Set<string>();
+
+	#warnUnregisteredFragmentIdOnce(fragmentId: string) {
+		if (this.#warnedUnregisteredFragmentIds.has(fragmentId)) return;
+		this.#warnedUnregisteredFragmentIds.add(fragmentId);
+		console.warn(
+			`web-fragments gateway: request for unregistered fragment id "${fragmentId}" — falling back to route` +
+				` pattern matching. Register this fragment id in the gateway to get exact, id-addressed routing.`,
+		);
+	}
+}
+
+/**
+ * Compiles a pathname pattern into a matcher function.
+ *
+ * Patterns are compiled with the standard URLPattern API. Patterns that URLPattern rejects are
+ * compiled with the legacy path-to-regexp engine instead, with a deprecation warning — URLPattern
+ * and path-to-regexp dialects overlap for all common patterns (`/foo/:id`, `/foo/:rest*`), but
+ * exotic path-to-regexp constructs should be migrated.
+ */
+function compilePathnameMatcher(pathnamePattern: string): (pathname: string) => boolean {
+	try {
+		const pattern = new URLPatternImpl({ pathname: pathnamePattern });
+		return (pathname: string) => {
+			if (pattern.test({ pathname })) return true;
+			// URLPattern is strict about trailing slashes (`/foo/:rest*` does not match `/foo/`), while
+			// path-to-regexp — the previous matching engine — is trailing-slash-insensitive by default.
+			// Preserve the lenient behavior to keep existing route patterns working.
+			const pathnameWithToggledSlash = pathname.endsWith('/') ? pathname.slice(0, -1) : `${pathname}/`;
+			return pathnameWithToggledSlash !== '' && pattern.test({ pathname: pathnameWithToggledSlash });
+		};
+	} catch {
+		console.warn(
+			`web-fragments gateway: route pattern "${pathnamePattern}" is not a valid URLPattern and was compiled` +
+				` with the deprecated path-to-regexp engine. Please migrate the pattern to URLPattern syntax` +
+				` (https://developer.mozilla.org/docs/Web/API/URL_Pattern_API).`,
+		);
+		const legacyMatcher = match(pathnamePattern, { decode: globalThis.decodeURIComponent });
+		return (pathname: string) => !!legacyMatcher(pathname);
+	}
+}
+
+/**
+ * Compiles the search params portion of a route pattern into a matcher function.
+ *
+ * Every search param specified in the pattern must be present in the request and its decoded value
+ * must match the param's value pattern (a path-to-regexp pattern, e.g. `param=/:id/foo`).
+ */
+function compileSearchMatcher(searchPattern: string | undefined): (search: string) => boolean {
+	// If there is no search param pattern rule in the route pattern, match the request
+	if (!searchPattern) return () => true;
+
+	const searchParamsPattern = new URLSearchParams(searchPattern);
+
+	return (search: string) => {
+		const searchParams = new URLSearchParams(search);
+
+		for (const [searchKey, searchValue] of searchParamsPattern) {
+			const matcher = match(searchValue, {
+				decode: globalThis.decodeURIComponent,
+			});
+
+			if (!matcher(searchParams.get(searchKey) || '')) return false;
+		}
+
+		return true;
+	};
 }
 
 /**

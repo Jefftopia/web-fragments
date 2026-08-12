@@ -46,10 +46,25 @@ export function reframed(
 	 * Create the iframe that we'll use to load scripts into, but hide it from the viewport.
 	 * It's important that we set the src of the iframe before we insert the element into the body
 	 * in order to prevent loading the iframe twice when the src is changed later on.
+	 *
+	 * Same-origin fragments are loaded via the gateway's reserved fragment namespace
+	 * (`/__wf/frag/:fragmentId/*`) so that the gateway can address the fragment by id — no route
+	 * pattern sniffing — and so that the served stub's <base> element keeps all relative
+	 * subresource requests from the fragment's JS context routed to the right fragment even when
+	 * route patterns of multiple fragments overlap. The fragment's route url illusion is restored
+	 * with history.replaceState below once the iframe loads.
+	 *
+	 * Note: the namespace prefix is duplicated in gateway/fragment-gateway.ts — the elements and
+	 * gateway bundles don't share modules, but always ship in the same package version.
 	 */
+	const fragmentSrcUrl = new URL(reframedSrc, document.baseURI);
+	const sameOriginFragment = fragmentSrcUrl.origin === location.origin;
+
 	const iframe = document.createElement('iframe');
 	iframe.hidden = true;
-	iframe.src = reframedSrc;
+	iframe.src = sameOriginFragment
+		? `/__wf/frag/${encodeURIComponent(options.name)}${fragmentSrcUrl.pathname}${fragmentSrcUrl.search}`
+		: reframedSrc;
 	iframe.name = `wf:${options.name}`;
 	// We can append the iframe to the main document only once the iframe[src] is set.
 	// This is especially the case in Firefox where an extra history record is created for iframes
@@ -125,11 +140,20 @@ export function reframed(
 				`Reframed IFrame init error!\n` +
 					`IFrame loaded unexpected content for ${iframe.src}!\n` +
 					`Expected document title to be "Web Fragments: reframed" but was "${iframe.contentDocument?.title}"\n` +
-					`Ensure that the Web Fragment gateway contains a fragment registration with "routePatterns" matching path: ${new URL(iframe.src).pathname}` +
+					`Ensure that the Web Fragment gateway contains a fragment registration with fragmentId "${options.name}",` +
+					` and that the gateway and web-fragments client come from the same package version.` +
 					(!iframe.contentDocument
 						? '\nAdditionally, ensure that the iframe response is not delivered with the "X-Frame-Options" response header set to "deny".'
 						: ''),
 			);
+		}
+
+		// Restore the fragment's route url illusion: the iframe was loaded from the fragment
+		// namespace (see above), but the fragment's JS context must observe the fragment's route
+		// url as its location. The stub's <base> element is unaffected by replaceState and keeps
+		// relative url resolution inside the namespace.
+		if (sameOriginFragment) {
+			iframe.contentWindow!.history.replaceState(null, '', fragmentSrcUrl.pathname + fragmentSrcUrl.search);
 		}
 
 		initializeIFrameContext(iframe, reframedShadowRoot, wfDocumentElement, options.bound);

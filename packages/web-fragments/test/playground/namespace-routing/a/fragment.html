@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<title>namespace-routing fragment a</title>
+	</head>
+	<body>
+		<h3>namespace-routing fragment a</h3>
+		<p>who: <span id="who">pending</span></p>
+		<p>path: <span id="path">pending</span></p>
+		<script type="module">
+			// the location illusion must show the fragment's route url, not the namespace url
+			document.getElementById('path').textContent = location.pathname;
+			// relative fetch: must resolve through the fragment namespace to this fragment's own directory
+			fetch('./who.json')
+				.then((response) => response.json())
+				.then((data) => {
+					document.getElementById('who').textContent = data.who;
+				});
+		</script>
+	</body>
+</html>
