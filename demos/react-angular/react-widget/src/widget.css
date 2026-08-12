@@ -1,0 +1,49 @@
+.widget {
+	font-family:
+		'Inter',
+		system-ui,
+		-apple-system,
+		sans-serif;
+	padding: 1rem 1.25rem;
+	color: #16232a;
+}
+
+.widget h3 {
+	margin: 0;
+	color: #087ea4;
+}
+
+.widget .stack {
+	margin: 0.25rem 0 1rem;
+	color: #5b6b73;
+	font-size: 0.85rem;
+}
+
+.widget dt {
+	font-size: 0.7rem;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: #5b6b73;
+	margin-top: 0.7rem;
+}
+
+.widget dd {
+	margin: 0.15rem 0 0;
+	font-family: ui-monospace, monospace;
+	font-size: 0.85rem;
+}
+
+.widget button {
+	margin-top: 1rem;
+	font: inherit;
+	padding: 0.4rem 0.9rem;
+	border-radius: 8px;
+	border: 1px solid #087ea4;
+	background: #087ea4;
+	color: #fff;
+	cursor: pointer;
+}
+
+.widget button:hover {
+	filter: brightness(1.1);
+}

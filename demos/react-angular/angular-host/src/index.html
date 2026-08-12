@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Angular Host · Web Fragments Demo</title>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/x-icon" href="favicon.ico" />
+    <!--
+			Web Fragments bootstrap: the gateway serves the built elements library and this init module
+			at /wf/*. Strict host isolation means the library never touches this page's prototypes or
+			globals — the Angular app below runs on a pristine platform.
+		-->
+    <script type="module" src="/wf/init.js"></script>
+  </head>
+  <body>
+    <app-root></app-root>
+  </body>
+</html>

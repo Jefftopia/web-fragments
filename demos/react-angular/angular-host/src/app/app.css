@@ -1,0 +1,111 @@
+:host {
+  display: block;
+  min-height: 100vh;
+  background: #f6f4ff;
+  color: #1a1330;
+  font-family:
+    'Inter',
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 2rem;
+  color: #dd0031;
+}
+
+.stack {
+  margin: 0.25rem 0 2rem;
+  color: #6b5f8a;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+
+@media (max-width: 800px) {
+  .cards {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 2px 12px rgb(26 19 48 / 0.08);
+}
+
+.host-card {
+  border-top: 4px solid #dd0031;
+}
+
+.fragment-card {
+  border-top: 4px solid #087ea4;
+}
+
+.card h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+
+dl {
+  margin: 0;
+}
+
+dt {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b5f8a;
+  margin-top: 0.9rem;
+}
+
+dd {
+  margin: 0.2rem 0 0;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 0.9rem;
+  border-radius: 8px;
+  border: 1px solid #dd0031;
+  background: #dd0031;
+  color: #fff;
+  cursor: pointer;
+}
+
+button:hover {
+  filter: brightness(1.1);
+}
+
+.computed {
+  margin-left: 0.75rem;
+  color: #6b5f8a;
+}
+
+.hint {
+  font-size: 0.85rem;
+  color: #6b5f8a;
+}
+
+.easter-egg {
+  margin-bottom: 0;
+  color: #0c7a43;
+}
+
+web-fragment {
+  border: 1px dashed #087ea4;
+  border-radius: 8px;
+  min-height: 260px;
+}

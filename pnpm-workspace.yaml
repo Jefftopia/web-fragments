@@ -4,6 +4,8 @@ packages:
   - e2e/*
   - e2e/*/fragments/*
   - e2e/node-servers/**/*
+  - demos/*
+  - demos/*/*
 
 catalog:
   typescript: 5.5.4

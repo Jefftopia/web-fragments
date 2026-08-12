@@ -1,0 +1,11 @@
+{
+	"name": "wf-demo-react-angular",
+	"private": true,
+	"version": "0.0.0",
+	"scripts": {
+		"demo": "pnpm --filter web-fragments build && concurrently --kill-others --names gateway,angular,react --prefix-colors blue,red,cyan \"pnpm --filter wf-demo-gateway dev\" \"PORT=4200 pnpm --filter angular-host start\" \"pnpm --filter wf-demo-react-widget dev\""
+	},
+	"devDependencies": {
+		"concurrently": "^9.1.0"
+	}
+}

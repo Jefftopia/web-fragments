@@ -8,3 +8,4 @@ server
 
 # output for remix apps
 build
+.angular/

@@ -1,0 +1,38 @@
+<main>
+  <header>
+    <h1>Angular Host</h1>
+    <p class="stack">Angular 22 · SSR + hydration · zoneless · signals · standalone</p>
+  </header>
+
+  <section class="cards">
+    <article class="card host-card">
+      <h2>Host app state</h2>
+      <dl>
+        <dt>Rendered by</dt>
+        <dd data-testid="rendered-by">{{ renderedBy() }}</dd>
+        <dt>Host location &amp; title</dt>
+        <dd data-testid="host-location">{{ hostLocation() }}</dd>
+        <dt>Signal counter</dt>
+        <dd>
+          <button type="button" (click)="increment()" data-testid="host-counter">
+            count: {{ count() }}
+          </button>
+          <span class="computed">doubled (computed): {{ doubled() }}</span>
+        </dd>
+      </dl>
+      @if (count() > 4) {
+        <p class="easter-egg">zoneless change detection is keeping up just fine 🚀</p>
+      }
+    </article>
+
+    <article class="card fragment-card">
+      <h2>React fragment</h2>
+      <p class="hint">
+        Everything inside the frame below is a separate application — React 19 with the React
+        Compiler — running in its own JavaScript context, served by its own dev server, routed
+        through the fragment gateway.
+      </p>
+      <web-fragment fragment-id="react-widget" src="/react-widget/"></web-fragment>
+    </article>
+  </section>
+</main>
