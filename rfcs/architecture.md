@@ -1,6 +1,7 @@
-# Weft — founding architecture
+# Braid — founding architecture
 
-- Status: draft for review (working name "Weft" — the thread woven across the warp; final name pending npm/org availability check)
+- Status: draft for review. Name: **Braid** — independent strands composed into one strong cord, every strand keeping its identity, and unbraidable (incremental migration is reversible). Bare `braid` verified available on npm at drafting time; packages ship under the **SkewKit** org (`@skewkit/braid-*`).
+- Positioning: Braid is the **composition layer of SkewKit**, whose thesis is the elimination of version-skew errors. Braid removes _dependency skew_ structurally (isolated realms and per-fragment import maps mean co-deployed apps cannot collide) and makes _contract skew_ visible and typed at the fragment boundary, where SkewKit's contract-migration machinery bridges it (see C9).
 - Provenance: successor concept to [web-fragments](https://github.com/web-fragments/web-fragments) (MIT, Cloudflare-sponsored). Three of its subsystems were rebuilt and matrix-tested in the `Jefftopia/web-fragments` fork during Aug 2026 (document facade, strict host isolation, exact gateway routing); the empirical results from that work are cited throughout as evidence.
 - Reading guide: every major decision carries a **🥊 self-review** block — the objection raised against the idea, and what survived. Components each carry an **ELI5**, an **API surface**, and a **monkey-patch disclosure**. If a section makes a claim without evidence, it appears in the Assumptions ledger with a verification plan.
 
@@ -24,7 +25,25 @@ Two inventions from web-fragments are kept as foundations:
 One doctrine from web-fragments is **rejected**: that the runtime should impersonate the entire
 web platform so that arbitrary unmodified apps run as fragments. Eleven months of that project's
 issue tracker — and our own facade/isolation work — show this is an unbounded, hand-maintained
-emulation treadmill. Weft inverts it (§4, D1).
+emulation treadmill. Braid inverts it (§4, D1).
+
+**Why Braid lives in SkewKit.** Independently deployed frontends are a version-skew generator:
+every page composes artifacts built at different times against different dependency trees and
+different contract versions. Braid attacks the two halves differently — and honestly:
+
+- **Dependency skew is eliminated, not managed.** Realm-per-fragment isolation and per-realm
+  import maps remove the shared surface on which dependency conflicts occur. Two fragments may
+  ship different React majors, conflicting polyfills, zoned and zoneless Angular — there is
+  nothing to collide.
+- **Contract skew is surfaced, typed, and bridged — never silently absorbed.** Props, events,
+  and shared context cross the fragment boundary as versioned, schema-carrying values (C9);
+  protocol and contract versions are negotiated with named errors (C7, C3). Bridging a version
+  gap — a fragment built against context schema v2 living on a page publishing v3 — is the job
+  of SkewKit's bidirectional contract migrations, plugged in at the context bus.
+
+The claim "Braid solves version skew" alone would be false advertising; isolation cannot fix a
+mismatched payload. The layered claim — impossible where removable, typed and migratable where
+not — is the SkewKit thesis applied to composition.
 
 ## 2. North star: developer experience budgets
 
@@ -37,7 +56,7 @@ the conformance kit (C10) enforces the measurable ones in CI.
 | Be a fragment (modern framework)            | 0 app-code changes + ≤ 5 lines of adapter wiring                              |
 | Be a fragment (legacy app, compat mode)     | 0 app-code changes (config only)                                              |
 | Local dev                                   | 1 command, all processes, < 30 s to interactive                               |
-| Time-to-first-hello-world                   | < 10 minutes from `npm create weft`                                           |
+| Time-to-first-hello-world                   | < 10 minutes from `npm create @skewkit/braid`                                 |
 | Error messages                              | every runtime error names the fragment, the failing stage, and the likely fix |
 | Host page overhead when no fragment renders | zero — no patches, no listeners, no observers                                 |
 | Upgrade safety                              | client and gateway are one package version; mismatch produces a named error   |
@@ -96,14 +115,14 @@ sequenceDiagram
   participant R as Realm (C2)
   participant A as Adapter (C4)
   H->>S: <fragment-slot name="checkout">
-  S->>G: GET /__weft/frag/checkout/ (manifest-addressed)
+  S->>G: GET /__braid/frag/checkout/ (manifest-addressed)
   G-->>S: streamed fragment HTML (scripts inert)
   S->>S: stream into shadow root
   S->>R: create blob-URL realm (no network, no history entry)
   R->>A: load fragment entry module + adapter
   A->>S: env = slot.createEnv()
   A->>A: mount app into env.root with env.{document,location,history}
-  S-->>H: "weft:ready" event (typed)
+  S-->>H: "braid:ready" event (typed)
 ```
 
 ## 4. Foundational decisions
@@ -158,16 +177,16 @@ isolation, documented, with a pooling experiment noted as an open question (§13
 
 ### D3 — Host purity is an invariant, not a mode
 
-Weft never mutates a host-page global or prototype, in any mode, ever. This is proven feasible:
+Braid never mutates a host-page global or prototype, in any mode, ever. This is proven feasible:
 the fork's strict host isolation passed the full behavior-parity matrix (4 configurations × 3
 engines, 1,150 test executions) with a CI purity gate. Where web-fragments made purity an opt-in
-(`hostIsolation: 'strict'`), Weft has no legacy switch to carry — the compat adapter achieves
+(`hostIsolation: 'strict'`), Braid has no legacy switch to carry — the compat adapter achieves
 its interception with fragment-boundary techniques (per-node prototype stamping, born-inert
 scripts, boundary observer) that are already validated.
 
 ### D4 — Exact addressing is the only routing; patterns are sugar
 
-All fragment traffic lives under a reserved namespace: `/__weft/frag/:fragmentId/*`. Routing is
+All fragment traffic lives under a reserved namespace: `/__braid/frag/:fragmentId/*`. Routing is
 by id — exact, mandatory, cacheable, nesting-safe. "Route patterns" exist only as developer
 sugar that the gateway compiles into _which page URLs pierce which fragment_, never as the
 mechanism for asset/data routing. This bakes in the fork's exact-routing result (which fixed
@@ -190,7 +209,7 @@ where supported (Chromium today).
 
 ### D7 — Zero forked dependencies
 
-web-fragments ships on a forked HTMLRewriter wasm build and a forked writable-dom. Weft's
+web-fragments ships on a forked HTMLRewriter wasm build and a forked writable-dom. Braid's
 streaming needs are narrow and known (rename 3 elements, neutralize scripts/preload links,
 inject at slots, interleave streams): a small, owned, spec-tested streaming rewriter lives in
 the repo, with native `HTMLRewriter` used where the platform provides it. The streaming DOM
@@ -215,21 +234,23 @@ erDiagram
   GATEWAY ||--|| SHELL_SERVER : "proxies shell to"
   FRAGMENT_SLOT }o--o{ CONTEXT_BUS : "props/events/context"
   FRAGMENT_ENV ||--|| CONTEXT_BUS : exposes
+  CONTEXT_BUS }o--o| MIGRATION_REGISTRY : "bridges schema versions via"
   CONFORMANCE_KIT }o--o{ FRAGMENT_ENDPOINT : certifies
 ```
 
-| Entity            | One-liner                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------- |
-| Fragment slot     | The custom element a host renders; owns lifecycle, shadow root, trust tier                  |
-| Fragment instance | One mounted occurrence of a fragment (a slot may remount; ids are per-instance)             |
-| Realm             | The isolated JS context (blob iframe / http iframe / sandboxed iframe by tier+mode)         |
-| FragmentEnv       | The contract object graph a fragment sees instead of patched globals                        |
-| Adapter           | Framework-specific glue mapping FragmentEnv into the framework's extension points           |
-| Manifest          | Versioned JSON describing a fragment: id, endpoint, entry, adapter, modes, contract version |
-| Registry          | The collection of manifests the gateway serves routing from (file/URL/KV)                   |
-| Gateway           | Origin-front middleware: namespace routing, piercing, shell proxying                        |
-| Context bus       | Typed props-in/events-out/shared-context channel between host and fragments                 |
-| Conformance kit   | Differential test runner certifying a fragment behaves as it does standalone                |
+| Entity             | One-liner                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| Fragment slot      | The custom element a host renders; owns lifecycle, shadow root, trust tier                  |
+| Fragment instance  | One mounted occurrence of a fragment (a slot may remount; ids are per-instance)             |
+| Realm              | The isolated JS context (blob iframe / http iframe / sandboxed iframe by tier+mode)         |
+| FragmentEnv        | The contract object graph a fragment sees instead of patched globals                        |
+| Adapter            | Framework-specific glue mapping FragmentEnv into the framework's extension points           |
+| Manifest           | Versioned JSON describing a fragment: id, endpoint, entry, adapter, modes, contract version |
+| Registry           | The collection of manifests the gateway serves routing from (file/URL/KV)                   |
+| Gateway            | Origin-front middleware: namespace routing, piercing, shell proxying                        |
+| Context bus        | Typed props-in/events-out/shared-context channel between host and fragments                 |
+| Migration registry | SkewKit's contract-migration store; the bus consults it to bridge schema-version gaps       |
+| Conformance kit    | Differential test runner certifying a fragment behaves as it does standalone                |
 
 ---
 
@@ -244,7 +265,7 @@ to talk to the artist. Taking the frame down cleans up everything.
 **API surface.**
 
 ```html
-<script type="module" src="/__weft/client.js"></script>
+<script type="module" src="/__braid/client.js"></script>
 <fragment-slot name="checkout" trust="trusted" props='{"cartId":"abc"}'></fragment-slot>
 ```
 
@@ -257,10 +278,10 @@ interface FragmentSlotElement extends HTMLElement {
 	readonly instance: FragmentInstanceHandle | null;
 	reload(): Promise<void>;
 }
-// events: 'weft:ready' | 'weft:error' (typed detail incl. stage + fix hint) | 'weft:event' (fragment→host)
+// events: 'braid:ready' | 'braid:error' (typed detail incl. stage + fix hint) | 'braid:event' (fragment→host)
 ```
 
-Framework wrappers (`@weft/react`, `@weft/angular`, `@weft/vue`) are thin typed shims over the
+Framework wrappers (`@skewkit/braid-react`, `@skewkit/braid-angular`, `@skewkit/braid-vue`) are thin typed shims over the
 element — a component per framework so hosts get prop typing and event handlers idiomatically.
 
 **Monkey patches: none.** The slot uses only its own shadow root, its own elements, and
@@ -269,7 +290,7 @@ constructable stylesheets. (Bold claim given history; enforced by the purity gat
 **🥊 self-review.** Objection: web-fragments needed _two_ elements (`web-fragment` +
 `web-fragment-host`) to survive piercing adoption and portaling — is one element naive? Partly.
 The second element exists so pierced server-rendered content can be adopted across parse-time vs
-upgrade-time boundaries. Resolution: keep the internal second element (`<weft-content>`) as an
+upgrade-time boundaries. Resolution: keep the internal second element (`<braid-content>`) as an
 implementation detail that never appears in docs or user markup; the public API is one element.
 DevEx rule: internals may be complex, the visible surface may not.
 
@@ -295,11 +316,11 @@ interface RealmHandle {
 
 Realm properties by kind:
 
-| Kind          | URL              | History involvement                                 | Used by                 |
-| ------------- | ---------------- | --------------------------------------------------- | ----------------------- |
-| contract-blob | `blob:`          | none, ever                                          | contract-mode fragments |
-| compat-http   | `/__weft/frag/…` | initial load only (replaceState to route URL after) | compat adapter (C5)     |
-| sandbox       | third-party URL  | browser-managed                                     | untrusted tier          |
+| Kind          | URL               | History involvement                                 | Used by                 |
+| ------------- | ----------------- | --------------------------------------------------- | ----------------------- |
+| contract-blob | `blob:`           | none, ever                                          | contract-mode fragments |
+| compat-http   | `/__braid/frag/…` | initial load only (replaceState to route URL after) | compat adapter (C5)     |
+| sandbox       | third-party URL   | browser-managed                                     | untrusted tier          |
 
 **Monkey patches: none in contract-blob kind.** The realm document is authored by us; nothing
 needs patching because nothing pretends. Compat-http realms carry the C5 patch ledger.
@@ -343,7 +364,7 @@ compute fragments would implement a subset, declared via `contractVersion` capab
 **Monkey patches: none.** This is the point of the component.
 
 **🥊 self-review.** Objection: "this is just another custom micro-frontend SDK — the exact thing
-web-fragments' framework-agnosticism avoided; now every fragment depends on `@weft/env`."
+web-fragments' framework-agnosticism avoided; now every fragment depends on `@skewkit/braid-env`."
 This is the strongest objection in the document. Three-part response: (a) fragments do _not_
 import the SDK — the adapter receives `env` as an argument at mount; app code stays clean, and
 the dependency lives in 5 lines of wiring; (b) the compat adapter exists precisely so zero-touch
@@ -356,13 +377,13 @@ adapter-wiring version of "hello world" to prove how small the ask is.
 
 **ELI5.** A wall plug converter. Angular, React, and Vue each have a socket the framework
 company installed on purpose (their DI/mount APIs); the adapter is the 20-line converter that
-plugs the Weft toolbox into that socket.
+plugs the Braid toolbox into that socket.
 
 **API surface.**
 
 ```ts
 // what fragment authors write (React example — the whole file):
-import { defineFragment } from '@weft/adapter-react';
+import { defineFragment } from '@skewkit/braid-react';
 import { App } from './App';
 export default defineFragment(App); // props flow in as React props; env via useFragmentEnv()
 
@@ -375,7 +396,7 @@ export default defineFragment(AppComponent, {
 });
 
 // adapter authors implement:
-interface WeftAdapter {
+interface BraidAdapter {
 	mount(env: FragmentEnv, entry: unknown): Promise<void> | void; // teardown via env.signal
 }
 ```
@@ -438,10 +459,10 @@ building with one switch.
 **API surface.**
 
 ```ts
-import { createGateway } from '@weft/gateway'; // fetch-native core
-const gateway = createGateway({ registry: './weft.registry.json' /* or URL/KV binding */ });
+import { createGateway } from '@skewkit/braid-gateway'; // fetch-native core
+const gateway = createGateway({ registry: './braid.registry.json' /* or URL/KV binding */ });
 // bindings: toNodeMiddleware(gateway) | toCloudflareHandler(gateway) | toDenoHandler(gateway)
-// dev: `weft dev` — starts gateway + proxies shell + fragment dev servers from the registry, one command
+// dev: `braid dev` — starts gateway + proxies shell + fragment dev servers from the registry, one command
 ```
 
 Behavior: namespace routing by id (exact, D4); piercing per the composition protocol (C7);
@@ -484,7 +505,7 @@ new fragment to the site is publishing a listing, not rebuilding the mailroom.
 **API surface.**
 
 ```jsonc
-// weft.manifest.json — one per fragment, served by the fragment's own deploy
+// braid.manifest.json — one per fragment, served by the fragment's own deploy
 {
 	"id": "checkout",
 	"contractVersion": "1.0",
@@ -518,8 +539,8 @@ misread new notices.
 ```ts
 // host side
 slot.props = { cartId }; // reactive; serialized structured-clone
-slot.addEventListener('weft:event', (e) => e.detail /* { type, detail } typed via manifest */);
-weft.context.set('locale', 'en-US'); // host-published shared context, versioned keys
+slot.addEventListener('braid:event', (e) => e.detail /* { type, detail } typed via manifest */);
+braid.context.set('locale', 'en-US'); // host-published shared context, versioned keys
 // fragment side (via env, C3)
 env.props.cartId;
 env.emit('checkout:done', { orderId });
@@ -531,6 +552,22 @@ Transport: structured clone over the realm boundary; no `postMessage` stringly-t
 keys carry schema versions (the GCP-style versioned-shared-data lesson: shared state across
 independently deployed frontends must version its schema or it re-couples the teams).
 
+**Contract-migration integration (SkewKit).** The bus is where contract skew becomes concrete:
+a host publishing context schema v3 to a fragment built against v2, or a fragment emitting a v2
+event to a v3 host. When a manifest declares its schema versions and a migration registry is
+configured, the bus resolves version gaps through SkewKit's bidirectional contract migrations at
+the boundary — values are migrated _on delivery_, per subscriber, so fragments deployed weeks
+apart interoperate without either side special-casing versions. Without a registered migration
+path, the mismatch stays a named, typed error (`BraidError { stage: 'context-version' }`) —
+never a silently coerced payload.
+
+```ts
+// host, once:
+braid.context.useMigrations(registry); // SkewKit migration registry (contract-documents)
+// declarations, in manifests:
+{ "context": { "locale": "1.x", "auth": "2.x" } }
+```
+
 **Monkey patches: none.**
 
 **🥊 self-review.** Objection: "structured clone across same-origin realms — just share the
@@ -538,7 +575,14 @@ objects, they're same-origin." Rejected deliberately: shared live objects create
 retention (GC leaks exactly like upstream's #297 class) and accidental coupling; clone-at-the-
 boundary keeps instances disposable. Objection 2: "why not just use CustomEvents?" Events remain
 the mechanism _at the host surface_ (idiomatic), but the bus owns delivery so unmounted fragments
-unsubscribe automatically via `env.signal`.
+unsubscribe automatically via `env.signal`. Objection 3: "migrations in the bus turn a message
+channel into a data platform — scope creep." Contained by a bright line: the bus never _stores_
+state and never _invents_ migrations; it only applies registered, versioned, bidirectional
+migrations at delivery time, and absent one it fails with a named error. Storage, authoring, and
+verification of migrations remain SkewKit-core concerns, outside Braid. And to restate the §1
+distinction as a check on our own marketing: isolation (D1/D2) eliminates _dependency_ skew;
+only this component plus SkewKit's migrations addresses _contract_ skew — neither substitutes
+for the other.
 
 ### C10 — Conformance kit
 
@@ -548,8 +592,8 @@ same way, and tells you every place they behaved differently, before your users 
 **API surface.**
 
 ```sh
-npx weft certify http://localhost:5173        # differential run: standalone vs slotted
-npx weft certify --host http://localhost:3000 # + host purity gate + realm-leak checks
+npx braid certify http://localhost:5173        # differential run: standalone vs slotted
+npx braid certify --host http://localhost:3000 # + host purity gate + realm-leak checks
 ```
 
 Reports: behavior diffs, wrong-realm executions (must be zero), unaudited-API usage (compat),
@@ -558,7 +602,7 @@ host-purity + runtime-script-insertion suites into a product; those suites are t
 
 **🥊 self-review.** Objection: "differential testing of arbitrary apps is flaky by nature."
 True at full generality; scope it: v1 certifies _the contract surface_ (mount, props, events,
-navigation, styles, script realms) via probes Weft injects, not arbitrary user flows. App-level
+navigation, styles, script realms) via probes Braid injects, not arbitrary user flows. App-level
 flows remain the team's own e2e concern. This keeps the kit deterministic — the fork's matrix
 taught us exactly which probes are stable across engines.
 
@@ -569,12 +613,12 @@ next — the three things that decide whether anyone gets to the good parts.
 
 **Surface.**
 
-- `npm create weft` — host, fragment (per framework), or full playground; running demo < 10 min.
-- `weft dev` — single command; gateway + shell + all registry fragments, prefixed logs, one port.
+- `npm create @skewkit/braid` — host, fragment (per framework), or full playground; running demo < 10 min.
+- `braid dev` — single command; gateway + shell + all registry fragments, prefixed logs, one port.
 - Dev overlay (dev-mode only, rendered in _our_ shadow root): per-slot state, boot timings,
   context values, unaudited-API warnings, purity status. No browser extension required (an
   extension can come later; the overlay must not depend on it).
-- Error standard: every thrown/reported error is `WeftError { fragmentId, stage, cause, fixHint, docsUrl }`.
+- Error standard: every thrown/reported error is `BraidError { fragmentId, stage, cause, fixHint, docsUrl }`.
   The title-check heuristic that upstream used for misconfiguration is replaced by protocol
   version negotiation (C7) with named errors.
 
@@ -586,16 +630,16 @@ the error standard. They are phase-1 deliverables precisely because adoption die
 
 ## 7. Security considerations
 
-| Concern                                           | Position                                                                                                                                                                                                    |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Trusted-tier isolation is not a security boundary | Stated loudly in docs: same-origin realms share cookies/storage/DOM reachability. Namespace isolation ≠ sandboxing.                                                                                         |
-| Untrusted tier                                    | Real cross-origin sandboxed iframe (`sandbox` baseline; `credentialless` progressive enhancement, Chromium-only today)                                                                                      |
-| Gateway request forgery                           | Namespace requests are id-addressed; unknown ids 404; no header-trust fallback (removed by design, was upstream's acknowledged hole)                                                                        |
-| Manifest poisoning (C8)                           | Allow-listed manifest origins; optional Ed25519 manifest signatures; endpoint changes logged; namespace bounds blast radius to the fragment's own id                                                        |
-| Script activation                                 | Born-inert invariant: fragment-obtained scripts cannot execute in the host realm even via interception bypass (validated in fork)                                                                           |
-| CSP                                               | First-class recipe: per-fragment CSP via manifest `iframeHeaders` equivalent; blob realm requires `blob:` in `frame-src` for contract mode — documented, and `weft dev` warns when host CSP will block boot |
-| Supply chain                                      | D7 zero forked deps; lockfile-pinned; provenance attestations on publish                                                                                                                                    |
-| XSS via props/context                             | Structured-clone only (no HTML), context values schema-validated; docs forbid secrets in context (localStorage-class exfiltration risk)                                                                     |
+| Concern                                           | Position                                                                                                                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Trusted-tier isolation is not a security boundary | Stated loudly in docs: same-origin realms share cookies/storage/DOM reachability. Namespace isolation ≠ sandboxing.                                                                                          |
+| Untrusted tier                                    | Real cross-origin sandboxed iframe (`sandbox` baseline; `credentialless` progressive enhancement, Chromium-only today)                                                                                       |
+| Gateway request forgery                           | Namespace requests are id-addressed; unknown ids 404; no header-trust fallback (removed by design, was upstream's acknowledged hole)                                                                         |
+| Manifest poisoning (C8)                           | Allow-listed manifest origins; optional Ed25519 manifest signatures; endpoint changes logged; namespace bounds blast radius to the fragment's own id                                                         |
+| Script activation                                 | Born-inert invariant: fragment-obtained scripts cannot execute in the host realm even via interception bypass (validated in fork)                                                                            |
+| CSP                                               | First-class recipe: per-fragment CSP via manifest `iframeHeaders` equivalent; blob realm requires `blob:` in `frame-src` for contract mode — documented, and `braid dev` warns when host CSP will block boot |
+| Supply chain                                      | D7 zero forked deps; lockfile-pinned; provenance attestations on publish                                                                                                                                     |
+| XSS via props/context                             | Structured-clone only (no HTML), context values schema-validated; docs forbid secrets in context (localStorage-class exfiltration risk)                                                                      |
 
 ## 8. Monkey-patch ledger
 
@@ -663,7 +707,7 @@ flowchart TD
   C9b["C9 Context bus"]
   C5b["C5 Compat adapter (port from fork)"]
   C10b["C10 Conformance kit"]
-  C11b["C11 create-weft + dev overlay + error standard"]
+  C11b["C11 create-braid + dev overlay + error standard"]
   P0 --> C3b --> C2b --> C1b
   C7s --> C6b --> C8b
   C1b --> C4b --> C9b
@@ -674,16 +718,22 @@ flowchart TD
   C9b --> C11b
 ```
 
-| Phase | Exit criteria                                                                                           |
-| ----- | ------------------------------------------------------------------------------------------------------- |
-| 0     | A2 verified in 3 engines; A1 adapter probe mounts a real Angular app via DI-only wiring                 |
-| 1     | Contract path end-to-end: react+vanilla adapters, gateway, registry, `weft dev`; DX budgets §2 measured |
-| 2     | Compat adapter ported from fork with its full test corpus; conformance kit v1; angular/vue adapters     |
-| 3     | Untrusted tier; context bus v1; error standard complete; public 0.1 with the two demo apps              |
+| Phase | Exit criteria                                                                                            |
+| ----- | -------------------------------------------------------------------------------------------------------- |
+| 0     | A2 verified in 3 engines; A1 adapter probe mounts a real Angular app via DI-only wiring                  |
+| 1     | Contract path end-to-end: react+vanilla adapters, gateway, registry, `braid dev`; DX budgets §2 measured |
+| 2     | Compat adapter ported from fork with its full test corpus; conformance kit v1; angular/vue adapters      |
+| 3     | Untrusted tier; context bus v1; error standard complete; public 0.1 with the two demo apps               |
 
 ## 13. Open questions
 
 1. Realm pooling/pre-warming for fragment-heavy pages — only if Phase-1 telemetry shows boot cost matters.
 2. Worker-backed contract subset for non-DOM compute fragments — contract capability flags reserved, no design yet.
 3. SSR of _contract-mode_ fragments' interactive state (piercing currently covers HTML; resumability story TBD).
-4. Name, org, npm scope; trademark check on "Weft".
+4. ~~Name, org, npm scope~~ — resolved: Braid under the SkewKit org (`@skewkit/braid-*`).
+   Remaining actions: claim bare `braid` + `create-braid` on npm (defensive stubs), light
+   trademark scan (known neighbors: the Braid HTTP protocol proposal at braid.org — niche,
+   spec-stage; the 2008 indie game — unrelated market).
+5. Migration-registry distribution for the context bus (C9): bundled with the host vs fetched
+   from the SkewKit registry at runtime — latency/consistency trade-off, decide with real data
+   in Phase 3.
