@@ -1,4 +1,4 @@
-const EMPTY = new Uint8Array(0);
+const EMPTY: Uint8Array = new Uint8Array(0);
 
 /**
  * Returns a stream of `source` in which the first occurrence of `marker` is replaced by the content of `insert`.

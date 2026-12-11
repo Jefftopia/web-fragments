@@ -421,10 +421,7 @@ for (const environment of environments) {
 					const fragment = gatedFragmentBody('<p>first chunk</p>', '<p>second chunk</p>');
 					try {
 						mockShellAppResponse(new Response(shell, { headers: { 'content-type': 'text/html' } }));
-						mockFragmentFooResponse(
-							'/foo',
-							new Response(fragment.body, { headers: { 'content-type': 'text/html' } }),
-						);
+						mockFragmentFooResponse('/foo', new Response(fragment.body, { headers: { 'content-type': 'text/html' } }));
 
 						const response = await withTimeout(
 							testRequest(new Request('http://localhost/foo', { headers: { 'sec-fetch-dest': 'document' } })),
@@ -495,7 +492,7 @@ for (const environment of environments) {
 			});
 
 			describe('validators of pierced pages', () => {
-				const pierced =`<html><body>legacy host content<web-fragment-host class="foo" fragment-id="fragmentFoo" data-piercing="true"><template shadowrootmode="open"><style>${WF_DOCUMENT_STYLES}</style><wf-document><p>foo fragment v2</p></wf-document></template></web-fragment-host></body></html>`;
+				const pierced = `<html><body>legacy host content<web-fragment-host class="foo" fragment-id="fragmentFoo" data-piercing="true"><template shadowrootmode="open"><style>${WF_DOCUMENT_STYLES}</style><wf-document><p>foo fragment v2</p></wf-document></template></web-fragment-host></body></html>`;
 				const shellWithValidators = () =>
 					new Response('<html><body>legacy host content</body></html>', {
 						headers: {

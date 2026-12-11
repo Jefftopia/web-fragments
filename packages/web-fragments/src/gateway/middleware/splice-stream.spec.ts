@@ -93,8 +93,8 @@ describe('spliceStream', () => {
 	});
 
 	it('should remove the marker when there is nothing to insert', async () => {
-		const result = spliceStream(streamOf(`before${MARKER}after`), MARKER, null, vi.fn());
-		expect(await text(result)).toBe('beforeafter');
+		const result = spliceStream(streamOf(`before|${MARKER}|after`), MARKER, null, vi.fn());
+		expect(await text(result)).toBe('before||after');
 	});
 
 	it('should pass the stream through and cancel the inserted stream when the marker never comes', async () => {
