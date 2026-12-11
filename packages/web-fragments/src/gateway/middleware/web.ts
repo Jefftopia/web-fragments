@@ -567,14 +567,10 @@ export function getWebMiddleware(
 				return rewrittenResponse;
 			}
 
-			const body = spliceStream(rewrittenResponse.body, marker, fragmentResponse.body, (error) => {
-				// The page has already started, so it can't become an error page anymore. Close the fragment's markup and
-				// finish the app shell rather than cut the page off.
-				console.error(
-					`WF Gateway: the response of the "${fragmentId}" fragment failed partway through, so the page shows only the part that arrived.\n`,
-					error,
-				);
-			});
+			// If the fragment's body fails partway through, the page fails too. It has already started, so it can't turn
+			// into an error page, and the rest of the app shell can't follow safely: the fragment may have stopped inside
+			// a tag or a <style> or <script> element, which would swallow the markup after it.
+			const body = spliceStream(rewrittenResponse.body, marker, fragmentResponse.body);
 			return new Response(body, rewrittenResponse);
 		}
 	}

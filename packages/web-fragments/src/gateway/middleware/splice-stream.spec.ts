@@ -26,14 +26,14 @@ async function text(stream: ReadableStream<Uint8Array>) {
 
 describe('spliceStream', () => {
 	it('should replace the marker with the inserted stream', async () => {
-		const result = spliceStream(streamOf(`before${MARKER}after`), MARKER, streamOf('<p>a</p>', '<p>b</p>'), vi.fn());
+		const result = spliceStream(streamOf(`before${MARKER}after`), MARKER, streamOf('<p>a</p>', '<p>b</p>'));
 		expect(await text(result)).toBe('before<p>a</p><p>b</p>after');
 	});
 
 	it('should find a marker split across chunks at any position', async () => {
 		const source = `<html><body>before${MARKER}after</body></html>`;
 		for (let size = 1; size <= MARKER.length + 1; size++) {
-			const result = spliceStream(streamOf(...chunked(source, size)), MARKER, streamOf('<p>inserted</p>'), vi.fn());
+			const result = spliceStream(streamOf(...chunked(source, size)), MARKER, streamOf('<p>inserted</p>'));
 			expect(await text(result), `chunks of ${size}`).toBe('<html><body>before<p>inserted</p>after</body></html>');
 		}
 	});
@@ -48,7 +48,7 @@ describe('spliceStream', () => {
 				controller.close();
 			},
 		});
-		const reader = spliceStream(streamOf(`before${MARKER}after`), MARKER, insert, vi.fn()).getReader();
+		const reader = spliceStream(streamOf(`before${MARKER}after`), MARKER, insert).getReader();
 		const decoder = new TextDecoder();
 
 		let received = '';
@@ -73,7 +73,6 @@ describe('spliceStream', () => {
 			streamOf(`<!--wf-fragment-forged-->before${MARKER}after${MARKER}`),
 			MARKER,
 			streamOf(`<p>${MARKER}</p>`),
-			vi.fn(),
 		);
 		expect(await text(result)).toBe(`<!--wf-fragment-forged-->before<p>${MARKER}</p>after${MARKER}`);
 	});
@@ -86,14 +85,14 @@ describe('spliceStream', () => {
 				controller.close();
 			},
 		});
-		const result = spliceStream(source, MARKER, streamOf('x'), vi.fn());
+		const result = spliceStream(source, MARKER, streamOf('x'));
 		expect(new Uint8Array(await new Response(result).arrayBuffer())).toEqual(
 			new Uint8Array([0xff, 0x00, 0xfe, 0x78, 0x80, 0x81]),
 		);
 	});
 
 	it('should remove the marker when there is nothing to insert', async () => {
-		const result = spliceStream(streamOf(`before|${MARKER}|after`), MARKER, null, vi.fn());
+		const result = spliceStream(streamOf(`before|${MARKER}|after`), MARKER, null);
 		expect(await text(result)).toBe('before||after');
 	});
 
@@ -101,25 +100,64 @@ describe('spliceStream', () => {
 		const cancel = vi.fn();
 		const insert = new ReadableStream<Uint8Array>({ cancel });
 		const source = '<html><body>no marker <!--wf-fragment-12'; // ends with what could have been the start of the marker
-		const result = spliceStream(streamOf(...chunked(source, 3)), MARKER, insert, vi.fn());
+		const result = spliceStream(streamOf(...chunked(source, 3)), MARKER, insert);
 		expect(await text(result)).toBe(source);
 		expect(cancel).toHaveBeenCalled();
 	});
 
-	it('should report an inserted stream that fails partway through and finish the rest of the stream', async () => {
+	it('should fail and cancel the source when the inserted stream fails partway through', async () => {
 		const failure = new Error('fragment connection reset');
 		let pulls = 0;
 		// error on the second pull, so that the first chunk is read before the error discards the queue
 		const insert = new ReadableStream<Uint8Array>({
 			pull(controller) {
-				if (pulls++ === 0) controller.enqueue(encoder.encode('<p>partial</p>'));
+				if (pulls++ === 0) controller.enqueue(encoder.encode('<p>partial</p><div class="ab'));
 				else controller.error(failure);
 			},
 		});
-		const onInsertError = vi.fn();
-		const result = spliceStream(streamOf(`before${MARKER}after`), MARKER, insert, onInsertError);
-		expect(await text(result)).toBe('before<p>partial</p>after');
-		expect(onInsertError).toHaveBeenCalledWith(failure);
+		const sourceCancel = vi.fn();
+		const source = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode(`before${MARKER}after`));
+			},
+			cancel: sourceCancel,
+		});
+		const reader = spliceStream(source, MARKER, insert).getReader();
+		const decoder = new TextDecoder();
+
+		let received = '';
+		await expect(
+			(async () => {
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) return;
+					received += decoder.decode(value, { stream: true });
+				}
+			})(),
+		).rejects.toBe(failure);
+		// the rest of the source never follows the cut-off attribute
+		expect(received).toBe('before<p>partial</p><div class="ab');
+		expect(sourceCancel).toHaveBeenCalledWith(failure);
+	});
+
+	it('should cancel both streams when the result is cancelled while it waits for the inserted stream', async () => {
+		const sourceCancel = vi.fn();
+		const insertCancel = vi.fn();
+		const source = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(encoder.encode(`before${MARKER}after`));
+			},
+			cancel: sourceCancel,
+		});
+		// never sends anything, so the result waits on a pending read
+		const insert = new ReadableStream<Uint8Array>({ cancel: insertCancel });
+		const reader = spliceStream(source, MARKER, insert).getReader();
+		expect(new TextDecoder().decode((await reader.read()).value)).toBe('before');
+		const pendingRead = reader.read();
+		await reader.cancel('client went away');
+		expect(await pendingRead).toEqual({ done: true, value: undefined });
+		expect(sourceCancel).toHaveBeenCalledWith('client went away');
+		expect(insertCancel).toHaveBeenCalledWith('client went away');
 	});
 
 	it('should cancel both streams when the result is cancelled', async () => {
@@ -137,7 +175,7 @@ describe('spliceStream', () => {
 			},
 			cancel: insertCancel,
 		});
-		const reader = spliceStream(source, MARKER, insert, vi.fn()).getReader();
+		const reader = spliceStream(source, MARKER, insert).getReader();
 		await reader.read();
 		await reader.read();
 		await reader.cancel('client went away');
@@ -153,7 +191,7 @@ describe('spliceStream', () => {
 			},
 		});
 		const insert = new ReadableStream<Uint8Array>({ cancel: insertCancel });
-		await expect(text(spliceStream(source, MARKER, insert, vi.fn()))).rejects.toThrow('app shell failed');
+		await expect(text(spliceStream(source, MARKER, insert))).rejects.toThrow('app shell failed');
 		expect(insertCancel).toHaveBeenCalled();
 	});
 });

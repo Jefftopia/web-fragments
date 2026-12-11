@@ -442,7 +442,7 @@ for (const environment of environments) {
 					}
 				});
 
-				it(`should leave comments that look like the gateway's own markers alone`, async () => {
+				it(`should pass comments in the app shell and the fragment through as they are`, async () => {
 					mockShellAppResponse(
 						new Response(
 							'<html><body><!--wf-fragment-forged-->shell content<web-fragment fragment-id="fragmentFoo"></web-fragment>after the fragment</body></html>',
@@ -462,13 +462,18 @@ for (const environment of environments) {
 					);
 				});
 
-				it(`should finish the page and log the error when the fragment response fails partway through`, async () => {
+				it(`should abort the page, rather than finish the app shell after it, when the fragment fails partway through`, async () => {
 					const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+					const processErrors: unknown[] = [];
+					const onProcessError = (error: unknown) => processErrors.push(error);
+					process.on('unhandledRejection', onProcessError);
+					process.on('uncaughtException', onProcessError);
 					try {
 						mockShellAppResponse(new Response(shell, { headers: { 'content-type': 'text/html' } }));
 						const body = new ReadableStream<Uint8Array>({
 							async start(controller) {
-								controller.enqueue(new TextEncoder().encode('<p>partial</p>'));
+								// the connection resets inside an attribute value, which would swallow the rest of the app shell
+								controller.enqueue(new TextEncoder().encode('<p>partial</p><div class="ab'));
 								await new Promise((resolve) => setTimeout(resolve, 50));
 								controller.error(new Error('fragment connection reset'));
 							},
@@ -478,16 +483,58 @@ for (const environment of environments) {
 						const response = await testRequest(
 							new Request('http://localhost/foo', { headers: { 'sec-fetch-dest': 'document' } }),
 						);
-
 						expect(response.status).toBe(200);
-						expect(await response.text()).toBe(pierced('<p>partial</p>'));
-						expect(consoleError).toHaveBeenCalledWith(
-							expect.stringContaining('"fragmentFoo" fragment failed partway through'),
-							expect.objectContaining({ message: 'fragment connection reset' }),
-						);
+
+						const reader = bodyReader(response);
+						await reader.readUntil('<p>partial</p>');
+						await expect(reader.readToEnd()).rejects.toThrow();
+						expect(reader.text).not.toContain('after the fragment');
+
+						// let the gateway finish with the response
+						await new Promise((resolve) => setTimeout(resolve, 100));
+						expect(processErrors).toEqual([]);
 					} finally {
+						process.off('unhandledRejection', onProcessError);
+						process.off('uncaughtException', onProcessError);
 						consoleError.mockRestore();
 					}
+				});
+
+				it(`should serve the app shell as is when it has no place for the fragment`, async () => {
+					// no <web-fragment> and no </body>
+					mockShellAppResponse(
+						new Response('<p>shell without a body</p>', { headers: { 'content-type': 'text/html' } }),
+					);
+					mockFragmentFooResponse('/foo', new Response('<p>foo fragment</p>'));
+
+					const response = await testRequest(
+						new Request('http://localhost/foo', { headers: { 'sec-fetch-dest': 'document' } }),
+					);
+
+					expect(response.status).toBe(200);
+					expect(await response.text()).toBe('<p>shell without a body</p>');
+				});
+
+				it(`should pierce the fragment into the first matching <web-fragment> only`, async () => {
+					mockShellAppResponse(
+						new Response(
+							'<html><body>shell content<web-fragment fragment-id="fragmentFoo"></web-fragment>after the fragment<web-fragment fragment-id="fragmentFoo"></web-fragment></body></html>',
+							{ headers: { 'content-type': 'text/html' } },
+						),
+					);
+					mockFragmentFooResponse('/foo', new Response('<p>foo fragment</p>'));
+
+					const response = await testRequest(
+						new Request('http://localhost/foo', { headers: { 'sec-fetch-dest': 'document' } }),
+					);
+
+					expect(response.status).toBe(200);
+					expect(await response.text()).toBe(
+						pierced('<p>foo fragment</p>').replace(
+							'after the fragment',
+							'after the fragment<web-fragment fragment-id="fragmentFoo"></web-fragment>',
+						),
+					);
 				});
 			});
 

@@ -9,17 +9,18 @@ const EMPTY: Uint8Array = new Uint8Array(0);
  * Only `source` is searched, and only up to its first marker, so the marker should be unguessable (a random token) to
  * keep `source` from forging it. The content of `insert` is never searched.
  *
- * If `insert` fails partway through, `onInsertError` is called and the rest of `source` is still sent, because the
- * response has already started and can no longer turn into an error response. If `source` ends without the marker,
- * `insert` is cancelled.
+ * If `insert` fails partway through, the returned stream fails with the same error and `source` is cancelled. The
+ * response has already started, so it can't turn into an error response anymore, and the rest of `source` can't be
+ * sent safely either: `insert` may have stopped inside a tag, an attribute value, or a `<style>` or `<script>` element,
+ * which would swallow the markup that follows. If `source` ends without the marker, `insert` is cancelled.
  *
- * The marker is matched as bytes, so `source` can be in any encoding that is ASCII compatible.
+ * The marker is matched as bytes, so finding it works in any ASCII compatible encoding of `source`. The bytes of
+ * `insert` are passed through as they are, so they should be in the same encoding as `source`.
  */
 export function spliceStream(
 	source: ReadableStream<Uint8Array>,
 	marker: string,
 	insert: ReadableStream<Uint8Array> | null,
-	onInsertError: (error: unknown) => void,
 ): ReadableStream<Uint8Array> {
 	const markerBytes = new TextEncoder().encode(marker);
 	const sourceReader = source.getReader();
@@ -37,17 +38,19 @@ export function spliceStream(
 		async pull(controller) {
 			while (true) {
 				if (state === 'inserting') {
+					let result: ReadableStreamReadResult<Uint8Array>;
 					try {
-						const { done, value } = await insertReader!.read();
-						if (!done) {
-							if (value.byteLength) {
-								controller.enqueue(value);
-								return;
-							}
-							continue;
-						}
+						result = await insertReader!.read();
 					} catch (error) {
-						onInsertError(error);
+						await sourceReader.cancel(error).catch(() => {});
+						throw error;
+					}
+					if (!result.done) {
+						if (result.value.byteLength) {
+							controller.enqueue(result.value);
+							return;
+						}
+						continue;
 					}
 					state = 'passthrough';
 					const rest = afterMarker;
