@@ -5,8 +5,8 @@
 fix(gateway): stream pierced fragments on Node.js and other runtimes without the native HTMLRewriter
 
 Outside Cloudflare Workers, the gateway read the whole fragment response before it sent the first byte of a pierced
-page. This applies to `web-fragments/gateway/node` with Express or Connect, and to `getWebMiddleware` on Deno, Bun or
-in a Service Worker. Now the app shell is sent as soon as the fragment's response headers arrive, and the fragment's
+page. This applies to `web-fragments/gateway/node` with Express or Connect, and to `getWebMiddleware` on runtimes such as
+Deno or a Service Worker. Now the app shell is sent as soon as the fragment's response headers arrive, and the fragment's
 html follows chunk by chunk as the fragment sends it, as it already did on Cloudflare Workers.
 
 A fragment response that fails partway through its body no longer turns the page into a 500 error, because the page

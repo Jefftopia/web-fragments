@@ -487,7 +487,8 @@ for (const environment of environments) {
 
 						const reader = bodyReader(response);
 						await reader.readUntil('<p>partial</p>');
-						await expect(reader.readToEnd()).rejects.toThrow();
+						// an aborted response, not a page that hangs until the reader gives up
+						await expect(reader.readToEnd()).rejects.not.toThrow(/never ended/);
 						expect(reader.text).not.toContain('after the fragment');
 
 						// let the gateway finish with the response
