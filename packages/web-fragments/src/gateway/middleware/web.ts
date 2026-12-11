@@ -524,7 +524,11 @@ export function getWebMiddleware(
 			// The wasm HTMLRewriter can only insert strings, so it inserts a marker where the fragment goes, and the
 			// fragment's body is spliced in place of the marker as both responses stream through. The marker carries a
 			// random token, so that the app shell can't forge it. See https://github.com/web-fragments/web-fragments/issues/373
-			const marker = `<!--wf-fragment-${crypto.randomUUID()}-->`;
+			// getRandomValues() rather than randomUUID(), which older browsers lack in a Service Worker gateway
+			const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+				byte.toString(16).padStart(2, '0'),
+			);
+			const marker = `<!--wf-fragment-${token.join('')}-->`;
 			const fragmentHost = `<web-fragment-host class="${piercingClassNames.join(' ')}" fragment-id="${fragmentId}" data-piercing="true"><template shadowrootmode="open"><style>${WF_DOCUMENT_STYLES}</style><wf-document>${marker}</wf-document></template></web-fragment-host>`;
 			let fragmentPierced = false;
 
