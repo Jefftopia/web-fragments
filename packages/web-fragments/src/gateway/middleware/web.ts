@@ -498,7 +498,8 @@ export function getWebMiddleware(
 				})
 				.on('web-fragment', {
 					element(element) {
-						if (element.getAttribute('fragment-id') !== fragmentId) return;
+						// the fragment stream can be read only once, so it's pierced into the first matching element only
+						if (fragmentPierced || element.getAttribute('fragment-id') !== fragmentId) return;
 						element.append('<template shadowrootmode="open">', { html: true });
 
 						(element.append as any as (content: ReadableStream, options: { html: boolean }) => void)(fragmentStream, {

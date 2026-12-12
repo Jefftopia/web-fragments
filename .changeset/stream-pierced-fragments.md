@@ -14,5 +14,6 @@ has already started. The gateway aborts the response instead, as a server does w
 browser keeps the part of the page that arrived. It doesn't send the rest of the app shell, because the fragment may
 have stopped inside a tag or a `<style>` or `<script>` element, which would swallow the markup that follows.
 
-The gateway pierces a fragment into the first `<web-fragment>` with a matching `fragment-id` only. A second element
-with the same `fragment-id` is left empty.
+The gateway pierces a fragment into the first `<web-fragment>` with a matching `fragment-id` only, on every runtime. A
+second element with the same `fragment-id` is left empty. On Cloudflare Workers, an app shell with two such elements
+used to break the page: the connection was reset partway through the response.
